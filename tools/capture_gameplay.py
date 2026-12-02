@@ -27,6 +27,13 @@ def hierarchy():
     return adb("shell", "cat", "/sdcard/space-force-view.xml")
 
 tree = ET.fromstring(hierarchy())
+immersive_ok = next((node for node in tree.iter("node")
+                     if node.attrib.get("resource-id") == "android:id/ok"
+                     and node.attrib.get("text") == "Got it"), None)
+if immersive_ok is not None:
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", immersive_ok.attrib["bounds"]))
+    tap((x1 + x2) // 2, (y1 + y2) // 2)
+    tree = ET.fromstring(hierarchy())
 play = next((node for node in tree.iter("node")
              if any(node.attrib.get(key, "").strip().upper() == "PLAY" for key in ("text", "content-desc"))), None)
 if play is None:
