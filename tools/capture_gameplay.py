@@ -17,20 +17,30 @@ def tap(x, y):
 
 adb("shell", "wm", "size", "480x960")
 adb("shell", "wm", "density", "160")
-adb("shell", "am", "start", "-W", "-n", "com.spaceforce.shooter/.MainActivity")
+adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+adb("shell", "wm", "dismiss-keyguard")
+print(adb("shell", "am", "start", "-W", "-n", "com.spaceforce.shooter/.MainActivity").decode())
+sleep(2)
 
-for _ in range(5):
+def hierarchy():
     adb("shell", "uiautomator", "dump", "/sdcard/space-force-view.xml")
-    tree = ET.fromstring(adb("shell", "cat", "/sdcard/space-force-view.xml"))
-    play = next((node for node in tree.iter("node") if node.attrib.get("text") == "PLAY"), None)
-    if play is not None:
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", play.attrib["bounds"]))
-        tap((x1 + x2) // 2, (y1 + y2) // 2)
-        break
-    sleep(1)
+    return adb("shell", "cat", "/sdcard/space-force-view.xml")
+
+tree = ET.fromstring(hierarchy())
+play = next((node for node in tree.iter("node")
+             if any(node.attrib.get(key, "").strip().upper() == "PLAY" for key in ("text", "content-desc"))), None)
+if play is None:
+    # The main menu places Play above three 54dp buttons at the bottom of a 480x960 canvas.
+    tap(240, 736)
 else:
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", play.attrib["bounds"]))
+    tap((x1 + x2) // 2, (y1 + y2) // 2)
+sleep(.65)
+started = hierarchy().decode()
+if not any(label in started for label in ("LEVEL 1", "SHIELD", "SPECIAL")):
+    print(started)
     print(adb("logcat", "-d", "-s", "AndroidRuntime:E").decode())
-    raise SystemExit("PLAY control missing after launch")
+    raise SystemExit("Capture could not enter the playfield")
 
 def capture(index):
     screenshot = adb("exec-out", "screencap", "-p")
