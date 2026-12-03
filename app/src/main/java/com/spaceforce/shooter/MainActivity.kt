@@ -1,5 +1,8 @@
 package com.spaceforce.shooter
 
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.Window
@@ -33,12 +36,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -381,10 +390,10 @@ internal class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Settings(data: Progress.State) = Deck("SETTINGS", "space_5") {
-        Button("MUSIC · ${if (data.music) "ON" else "OFF"}", Modifier.fillMaxWidth(), selected = data.music) {
+        Button("MUSIC · ${if (data.music) "ON" else "OFF"}", Modifier.fillMaxWidth(), selected = data.music, centerLabelInSprite = true) {
             edit { progress.changeMusic() }
         }
-        Button("SOUND EFFECTS · ${if (data.sound) "ON" else "OFF"}", Modifier.fillMaxWidth(), selected = data.sound) {
+        Button("SOUND EFFECTS · ${if (data.sound) "ON" else "OFF"}", Modifier.fillMaxWidth(), selected = data.sound, centerLabelInSprite = true) {
             edit { progress.changeSound() }
         }
     }
@@ -451,7 +460,7 @@ internal class MainActivity : ComponentActivity() {
             if (status == null) Row(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Button("SHIELD ${hud.energy.toInt()}", Modifier.width(114.dp), 47.dp, selected = true,
-                    enabled = hud.energy >= 38) { battle.activateShield() }
+                    enabled = hud.energy >= 38, centerLabelInSprite = true) { battle.activateShield() }
                 Button("SPECIAL ${hud.charges}", Modifier.width(114.dp), 47.dp, enabled = hud.charges > 0) { battle.special() }
             }
             if (hud.warning && status == null) {
@@ -552,7 +561,8 @@ internal class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Button(label: String, modifier: Modifier, height: Dp = 54.dp, enabled: Boolean = true,
-        selected: Boolean = false, description: String? = null, action: () -> Unit) {
+        selected: Boolean = false, description: String? = null, centerLabelInSprite: Boolean = false,
+        action: () -> Unit) {
         val source = remember { MutableInteractionSource() }
         val pressed by source.collectIsPressedAsState()
         val focused by source.collectIsFocusedAsState()
@@ -574,14 +584,50 @@ internal class MainActivity : ComponentActivity() {
             }
             .graphicsLayer { scaleX = depth; scaleY = depth }
             .clipToBounds(), contentAlignment = Alignment.Center) {
-            MechanicalSurface(image, Modifier.matchParentSize())
+            val spriteHeight = if (centerLabelInSprite) remember(image) { art.get(image).height } else 0
+            val fragmentCutoff = when (image) {
+                "selected", "focused" -> 244
+                else -> spriteHeight
+            }
+            val surfaceModifier = Modifier.matchParentSize().then(
+                if (fragmentCutoff < spriteHeight) Modifier.drawWithCache {
+                    val bottom = size.height * fragmentCutoff / spriteHeight
+                    onDrawWithContent { clipRect(bottom = bottom) { this@onDrawWithContent.drawContent() } }
+                } else Modifier
+            )
+            MechanicalSurface(image, surfaceModifier)
             if (enabled && !pressed) Canvas(Modifier.matchParentSize()) {
                 val x = light.value * size.width
                 val y = size.height * .32f
                 drawLine(Color(0x66fff2b6), androidx.compose.ui.geometry.Offset(x, y),
                     androidx.compose.ui.geometry.Offset(x + 12.dp.toPx(), y), strokeWidth = 1.dp.toPx())
             }
-            Label(label, if (height < 50.dp) 13 else 16, if (enabled) cream else Color(0xffa8b2be))
+            val labelSize = if (height < 50.dp) 13 else 16
+            val labelColor = if (enabled) cream else Color(0xffa8b2be)
+            if (centerLabelInSprite) {
+                Box(Modifier.matchParentSize().semantics { text = AnnotatedString(label) }.drawWithCache {
+                    // All button states share the same inner panel rows in their source artwork.
+                    val panelTop = size.height * 65f / spriteHeight
+                    val panelBottom = size.height * 175f / spriteHeight
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                        color = labelColor.toArgb()
+                        textSize = labelSize.sp.toPx()
+                    }
+                    val bounds = Rect()
+                    paint.getTextBounds(label, 0, label.length, bounds)
+                    val availableWidth = size.width * .76f - 8.dp.toPx()
+                    val availableHeight = panelBottom - panelTop - 6.dp.toPx()
+                    val fit = min(1f, min(availableWidth / bounds.width(), availableHeight / bounds.height()))
+                    paint.textSize *= fit.coerceAtLeast(.1f)
+                    paint.getTextBounds(label, 0, label.length, bounds)
+                    val x = size.width / 2f - bounds.exactCenterX()
+                    val baseline = (panelTop + panelBottom) / 2f - bounds.exactCenterY()
+                    onDrawBehind { drawContext.canvas.nativeCanvas.drawText(label, x, baseline, paint) }
+                })
+            } else {
+                Label(label, labelSize, labelColor)
+            }
         }
     }
 }
